@@ -239,8 +239,8 @@ def background_loop() -> None:
 
 
 class MultiLaptopHandler(BaseHTTPRequestHandler):
-    def _set_cors(self, content_type: str = "application/json") -> None:
-        self.send_response(200)
+    def _set_cors(self, content_type: str = "application/json", status: int = 200) -> None:
+        self.send_response(status)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS, POST")
         self.send_header("Access-Control-Allow-Headers", "*")
@@ -588,8 +588,8 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(snapshot).encode("utf-8"))
             return
 
-        self.send_response(404)
-        self.end_headers()
+        self._set_cors(status=404)
+        self.wfile.write(json.dumps({"error": "Not found", "path": clean}).encode("utf-8"))
 
     def do_GET(self) -> None:
         parsed_url = urllib.parse.urlparse(self.path)
@@ -745,8 +745,8 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(payload).encode("utf-8"))
             return
 
-        self.send_response(404)
-        self.end_headers()
+        self._set_cors(status=404)
+        self.wfile.write(json.dumps({"error": "Not found", "path": clean}).encode("utf-8"))
 
     def log_message(self, format: str, *args: Any) -> None:
         pass

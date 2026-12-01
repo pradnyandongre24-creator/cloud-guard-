@@ -99,6 +99,20 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function RequireRole({
+  allowed,
+  children,
+}: {
+  allowed: Array<'admin' | 'analyst' | 'viewer'>;
+  children: React.ReactNode;
+}) {
+  const role = useAuthStore((s) => s.role || s.user?.role || 'viewer');
+  if (!allowed.includes(role)) {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -114,9 +128,23 @@ export default function App() {
               }
             >
               <Route path="/" element={<OverviewPage />} />
-              <Route path="/cloud-topics" element={<CloudTopicsPage />} />
+              <Route
+                path="/cloud-topics"
+                element={
+                  <RequireRole allowed={['admin']}>
+                    <CloudTopicsPage />
+                  </RequireRole>
+                }
+              />
               <Route path="/monitoring" element={<MonitoringPage />} />
-              <Route path="/rca" element={<RcaPage />} />
+              <Route
+                path="/rca"
+                element={
+                  <RequireRole allowed={['admin', 'analyst']}>
+                    <RcaPage />
+                  </RequireRole>
+                }
+              />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

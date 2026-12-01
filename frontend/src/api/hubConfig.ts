@@ -16,6 +16,14 @@ export function setHubTargetMode(mode: HubTargetMode): void {
   window.localStorage.setItem(STORAGE_KEY, mode);
 }
 
+export function getLocalHubOrigin(): string {
+  if (typeof window === 'undefined') return 'http://127.0.0.1:8001';
+  const port = window.location.port;
+  return port && port !== '80' && port !== '443'
+    ? `http://${window.location.hostname}:8001`
+    : 'http://127.0.0.1:8001';
+}
+
 export function getHubOrigin(): string {
   if (typeof window === 'undefined') return 'http://127.0.0.1:8001';
   if (getHubTargetMode() === 'aws') {
@@ -25,4 +33,10 @@ export function getHubOrigin(): string {
   return port && port !== '80' && port !== '443'
     ? `http://${window.location.hostname}:8001`
     : '';
+}
+
+export function getHubCandidateOrigins(): string[] {
+  const primary = getHubOrigin();
+  const local = getLocalHubOrigin();
+  return primary && primary !== local ? [primary, local] : [primary || local];
 }

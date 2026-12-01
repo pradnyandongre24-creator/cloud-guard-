@@ -3,7 +3,8 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
-import { getHubOrigin } from '../api/hubConfig';
+import { getHubOrigin, getHubCandidateOrigins } from '../api/hubConfig';
+import { useAuthStore } from '../store/authStore';
 import { Card } from '../components/ui/Card';
 import { Gauge } from '../components/ui/Gauge';
 import { useToast } from '../components/ui/Toast';
@@ -64,8 +65,12 @@ const BAR_PALETTE = ['#06b6d4', '#8b5cf6', '#f59e0b', '#f43f5e', '#38bdf8'];
 export function OverviewPage() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const activeRole = useAuthStore((s) => s.role || s.user?.role || 'viewer');
+  const isAdmin = activeRole === 'admin';
+  const isViewer = activeRole === 'viewer';
+
   const [selectedAttackId, setSelectedAttackId] = useState('CRED_002');
-  const [autoCure, setAutoCure] = useState(true);
+  const [autoCure, setAutoCure] = useState(isAdmin);
   const [simulating, setSimulating] = useState(false);
   const [healingStage, setHealingStage] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
@@ -113,43 +118,44 @@ export function OverviewPage() {
         `[${new Date().toLocaleTimeString()}] CONTAIN: Recording real incident in SQLite & dispatching '${selectedAttack.playbook}'...`,
       ]);
 
-      try {
-        const hubOrigin = getHubOrigin();
-        const res = await fetch(`${hubOrigin}/cloud-threat/simulate`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ attack_id: selectedAttack.id, auto_cure: autoCure }),
-        });
-        if (res.ok) {
-          const payload = await res.json();
-          const inc = payload.incident;
-          queryClient.invalidateQueries({ queryKey: ['overview-live'] });
-          queryClient.invalidateQueries({ queryKey: ['incidents'] });
-          setHealingStage(autoCure ? 4 : 3);
-          if (autoCure) {
-            setLogs((prev) => [
-              ...prev,
-              `[${new Date().toLocaleTimeString()}] CURE: ${selectedAttack.cure} (${payload.cure_method}).`,
-              `[${new Date().toLocaleTimeString()}] VERIFIED: ${inc?.incident_id} cured & sealed in SHA-256.`,
-            ]);
-            setTimeout(() => {
-              setHealingStage(5);
-              setMitigated(true);
+      for (const hubOrigin of getHubCandidateOrigins()) {
+        try {
+          const res = await fetch(`${hubOrigin}/cloud-threat/simulate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ attack_id: selectedAttack.id, auto_cure: autoCure }),
+          });
+          if (res.ok) {
+            const payload = await res.json();
+            const inc = payload.incident;
+            queryClient.invalidateQueries({ queryKey: ['overview-live'] });
+            queryClient.invalidateQueries({ queryKey: ['incidents'] });
+            setHealingStage(autoCure ? 4 : 3);
+            if (autoCure) {
+              setLogs((prev) => [
+                ...prev,
+                `[${new Date().toLocaleTimeString()}] CURE: ${selectedAttack.cure} (${payload.cure_method}).`,
+                `[${new Date().toLocaleTimeString()}] VERIFIED: ${inc?.incident_id} cured & sealed in SHA-256.`,
+              ]);
+              setTimeout(() => {
+                setHealingStage(5);
+                setMitigated(true);
+                setSimulating(false);
+                showToast(`Incident ${inc?.incident_id} detected & cured live!`, 'success');
+              }, 700);
+            } else {
+              setLogs((prev) => [
+                ...prev,
+                `[${new Date().toLocaleTimeString()}] CURE GATE: ${inc?.incident_id} queued in /rca awaiting approval.`,
+              ]);
               setSimulating(false);
-              showToast(`Incident ${inc?.incident_id} detected & cured live!`, 'success');
-            }, 700);
-          } else {
-            setLogs((prev) => [
-              ...prev,
-              `[${new Date().toLocaleTimeString()}] CURE GATE: ${inc?.incident_id} queued in /rca awaiting approval.`,
-            ]);
-            setSimulating(false);
-            showToast(`Incident ${inc?.incident_id} queued in Cure Gate!`, 'info');
+              showToast(`Incident ${inc?.incident_id} queued in Cure Gate!`, 'info');
+            }
+            return;
           }
-          return;
+        } catch {
+          // Try next hub origin or offline fallback
         }
-      } catch {
-        // Offline fallback
       }
 
       setHealingStage(5);
@@ -198,9 +204,14 @@ export function OverviewPage() {
               <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             </div>
             <div className="text-[11px] text-zinc-400 font-mono">
-              <span className="text-white font-semibold">ap-south-1</span> &bull;{' '}
-              <span className="text-white font-semibold">i-098c54730ff60bf4a</span> &bull;{' '}
-              <span className="text-white font-semibold">13.126.201.190</span>
+              <span className="text-white font-semibold">ap-south-1</span>
+              {!isViewer && (
+                <>
+                  {' '}&bull; <span className="text-white font-semibold">i-098c54730ff60bf4a</span> &bull;{' '}
+                  <span className="text-white font-semibold">13.126.201.190</span>
+                </>
+              )}
+              {isViewer && ' • Read-Only Executive View'}
             </div>
           </div>
         </div>
@@ -244,26 +255,38 @@ export function OverviewPage() {
           <div className="text-[11px] text-zinc-400 font-mono">{pendingIncidents} Pending in Cure Gate</div>
         </div>
 
-        <Link
-          to="/cloud-topics"
-          className="p-4 rounded-2xl border border-zinc-700 bg-zinc-900 hover:border-white transition-all flex flex-col justify-between group"
-        >
-          <div className="flex items-center justify-between text-zinc-300">
-            <span className="text-[10px] font-mono uppercase">CC Lab Modules</span>
-            <Layers className="h-4 w-4 text-white" />
+        {isAdmin ? (
+          <Link
+            to="/cloud-topics"
+            className="p-4 rounded-2xl border border-zinc-700 bg-zinc-900 hover:border-white transition-all flex flex-col justify-between group"
+          >
+            <div className="flex items-center justify-between text-zinc-300">
+              <span className="text-[10px] font-mono uppercase">CC Lab Modules</span>
+              <Layers className="h-4 w-4 text-white" />
+            </div>
+            <div className="text-2xl font-bold text-white mt-2">5 Active</div>
+            <div className="text-[11px] text-white font-semibold flex items-center gap-1 group-hover:underline">
+              <span>Open CC Lab</span>
+              <ArrowRight className="h-3 w-3" />
+            </div>
+          </Link>
+        ) : (
+          <div className="p-4 rounded-2xl border border-zinc-800 bg-[#09090b] flex flex-col justify-between">
+            <div className="flex items-center justify-between text-zinc-400">
+              <span className="text-[10px] font-mono uppercase">Clearance Level</span>
+              <Lock className="h-4 w-4 text-white" />
+            </div>
+            <div className="text-xl font-bold text-white mt-2">{activeRole.toUpperCase()}</div>
+            <div className="text-[11px] text-zinc-400 font-mono">
+              {isViewer ? 'Read-Only Metrics' : 'Triage & Cure Gate'}
+            </div>
           </div>
-          <div className="text-2xl font-bold text-white mt-2">5 Active</div>
-          <div className="text-[11px] text-white font-semibold flex items-center gap-1 group-hover:underline">
-            <span>Open CC Lab</span>
-            <ArrowRight className="h-3 w-3" />
-          </div>
-        </Link>
+        )}
       </div>
 
-      {/* Row 2: Split-Column Command Workspace (Left: Charts | Right: Chaos Injector & Audit Rail) */}
+      {/* Row 2: Split-Column Command Workspace (Admin & Analyst get Operations Rail; Viewer gets Full-Width Read-Only Charts) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* LEFT 7 COLUMNS: Live Telemetry & Multi-Color Visualizations */}
-        <div className="xl:col-span-7 space-y-6">
+        <div className={`${isViewer ? 'xl:col-span-12' : 'xl:col-span-7'} space-y-6`}>
           <Card
             header={
               <div className="flex items-center justify-between">
@@ -367,7 +390,8 @@ export function OverviewPage() {
           </div>
         </div>
 
-        {/* RIGHT 5 COLUMNS: Interactive Chaos Injector + Live Cure Pipeline + SHA-256 Audit Rail */}
+        {/* RIGHT 5 COLUMNS: Restricted to Admin & Analyst (Hidden from Viewer for Security) */}
+        {!isViewer && (
         <div className="xl:col-span-5 space-y-6">
           <div className="rounded-2xl border border-zinc-800 bg-[#09090b] overflow-hidden">
             <div className="p-5 border-b border-zinc-800 bg-black space-y-3">
@@ -378,18 +402,26 @@ export function OverviewPage() {
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-white">Live Cloud Threat Simulator</h3>
-                    <p className="text-[11px] text-zinc-400">Detect &rarr; Solve &rarr; Cure into SQLite</p>
+                    <p className="text-[11px] text-zinc-400">
+                      {isAdmin ? 'Detect → Solve → Cure into SQLite' : 'Analyst: Queue Threat to Cure Gate'}
+                    </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setAutoCure((v) => !v)}
-                  className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold transition-all ${
-                    autoCure ? 'bg-white text-black border-white' : 'bg-black text-zinc-400 border-zinc-700'
-                  }`}
-                >
-                  {autoCure ? 'AUTO-CURE: ON' : 'SEND TO GATE'}
-                </button>
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => setAutoCure((v) => !v)}
+                    className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold transition-all ${
+                      autoCure ? 'bg-white text-black border-white' : 'bg-black text-zinc-400 border-zinc-700'
+                    }`}
+                  >
+                    {autoCure ? 'AUTO-CURE: ON' : 'SEND TO GATE'}
+                  </button>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg border border-zinc-700 bg-black text-[10px] font-mono text-zinc-300">
+                    GATE ONLY
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-col sm:flex-row gap-2">
@@ -513,9 +545,11 @@ export function OverviewPage() {
             </div>
           </Card>
         </div>
+        )}
       </div>
 
-      {/* Row 3: 5 Cloud Computing Concepts Dock */}
+      {/* Row 3: 5 Cloud Computing Concepts Dock — Admin Only */}
+      {isAdmin ? (
       <div className="rounded-2xl border border-zinc-800 bg-[#09090b] p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -554,6 +588,21 @@ export function OverviewPage() {
           })}
         </div>
       </div>
+      ) : (
+        <div className="p-4 rounded-2xl border border-zinc-800 bg-[#09090b] flex items-center justify-between text-xs font-mono text-zinc-400">
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 text-white" />
+            <span>
+              {isViewer
+                ? 'Viewer Clearance: Threat Injection, Cure Gate, Audit Hashes, and Cloud Architecture controls are hidden.'
+                : 'Analyst Clearance: Global Cloud Architecture (5 CC Lab) and Auto-Cure overrides are restricted to Admin.'}
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-white uppercase">
+            {activeRole}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

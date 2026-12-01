@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import { getHubOrigin } from '../api/hubConfig';
+import { useAuthStore } from '../store/authStore';
 import { Host, Metric } from '../types';
 import { Card } from '../components/ui/Card';
 import { StatusDot } from '../components/ui/StatusDot';
@@ -138,6 +139,10 @@ const DEFAULT_FLEET_HOSTS: EnhancedHost[] = [
 ];
 
 export function MonitoringPage() {
+  const activeRole = useAuthStore((s) => s.role || s.user?.role || 'viewer');
+  const isAdmin = activeRole === 'admin';
+  const isViewer = activeRole === 'viewer';
+
   const [selectedHostId, setSelectedHostId] = useState<string | null>('host-laptop-01');
 
   // Interactive Self-Healing State for the active laptop
@@ -450,7 +455,11 @@ export function MonitoringPage() {
                 <p className="text-[11px] text-zinc-400 font-mono mt-0.5 truncate">{host.display_label || host.os_version}</p>
                 <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono mt-2 pt-2 border-t border-zinc-800/80">
                   <span className="truncate max-w-[170px] text-zinc-300">
-                    {host.ip_address?.startsWith('Uplink:') ? host.ip_address : `IP: ${host.ip_address}`}
+                    {isViewer
+                      ? 'IP: Restricted (Viewer)'
+                      : host.ip_address?.startsWith('Uplink:')
+                      ? host.ip_address
+                      : `IP: ${host.ip_address}`}
                   </span>
                   <span className={`font-bold ${isPhysical ? 'text-emerald-400' : 'text-sky-400'} flex items-center gap-1`}>
                     {isPhysical ? (
@@ -541,15 +550,17 @@ export function MonitoringPage() {
                     : '💻 PHYSICAL LAPTOP #1 READY ➔ AWS CLOUD (ap-south-1)'
                   : `💻 ${activeHost.hostname} SELECTED (${activeHost.display_label || 'Physical Endpoint'})`}
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold">
-                  {activeHost.ip_address}
+                  {isViewer ? 'Clearance: Read-Only' : activeHost.ip_address}
                 </span>
               </p>
               <p className="text-[11px] text-zinc-400 mt-0.5">
-                {activeHost.id === 'host-laptop-01'
-                  ? metricsData?.isLiveHardware
-                    ? '100% genuine local physical laptop telemetry (CPU, RAM, process tree, network sockets) streaming live across the internet into the AWS Cloud EC2 instance (13.126.201.190, ap-south-1 Mumbai).'
-                    : 'Streaming telemetry directly to AWS Cloud Controller: run "python agent/src/main.py".'
-                  : `Physical endpoint telemetry active. Collecting process trees, network sockets, and real-time security events streaming to AWS Cloud.`}
+                {isViewer
+                  ? 'Read-only host utilization telemetry active. Process trees, network sockets, and infrastructure IPs are restricted.'
+                  : activeHost.id === 'host-laptop-01'
+                    ? metricsData?.isLiveHardware
+                      ? '100% genuine local physical laptop telemetry (CPU, RAM, process tree, network sockets) streaming live across the internet into the AWS Cloud EC2 instance (13.126.201.190, ap-south-1 Mumbai).'
+                      : 'Streaming telemetry directly to AWS Cloud Controller: run "python agent/src/main.py".'
+                    : 'Physical endpoint telemetry active. Collecting process trees, network sockets, and real-time security events streaming to AWS Cloud.'}
               </p>
             </div>
           </div>
@@ -557,7 +568,7 @@ export function MonitoringPage() {
             {activeHost.id === 'host-laptop-01' ? (
               <span className="text-[11px] font-mono bg-emerald-950/80 px-3 py-1.5 rounded-lg border border-emerald-500/50 text-emerald-300 font-semibold flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                AWS Uplink: Active (13.126.201.190)
+                {isViewer ? 'AWS Uplink: Active' : 'AWS Uplink: Active (13.126.201.190)'}
               </span>
             ) : (
               <span className="text-[11px] font-mono bg-black px-3 py-1.5 rounded-lg border border-zinc-800 text-zinc-300 font-semibold">
@@ -568,8 +579,8 @@ export function MonitoringPage() {
         </div>
       )}
 
-      {/* DEDICATED MACHINE THREAT DETECTION & AUTONOMOUS SELF-HEALING PANEL */}
-      {activeHost && (
+      {/* DEDICATED MACHINE THREAT DETECTION & AUTONOMOUS SELF-HEALING PANEL (Admin & Analyst Only) */}
+      {!isViewer && activeHost && (
         <Card
           header={
             <div className="flex items-center justify-between w-full">
@@ -606,13 +617,19 @@ export function MonitoringPage() {
               </div>
               <div className="flex items-center justify-end">
                 {isCurrentLaptopHealed ? (
-                  <button
-                    onClick={handleResetDefense}
-                    className="px-4 py-2 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 text-white rounded-xl text-xs font-bold flex items-center space-x-2 transition-all"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>Reset Attack State</span>
-                  </button>
+                  isAdmin ? (
+                    <button
+                      onClick={handleResetDefense}
+                      className="px-4 py-2 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 text-white rounded-xl text-xs font-bold flex items-center space-x-2 transition-all"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5 text-zinc-400" />
+                      <span>Reset Attack State</span>
+                    </button>
+                  ) : (
+                    <span className="px-3 py-1.5 rounded-xl border border-zinc-800 bg-black text-[11px] font-mono text-zinc-400">
+                      Protected (Reset: Admin Only)
+                    </span>
+                  )
                 ) : (
                   <button
                     onClick={handleTriggerSelfHealing}
@@ -771,10 +788,15 @@ export function MonitoringPage() {
             </Card>
           </div>
 
-          {/* Processes & Services Breakdown */}
+          {/* Processes & Services Breakdown (Process PIDs Masked for Viewer) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card header={<span className="text-sm font-semibold text-white">Top Resource Processes on {activeHost.hostname}</span>} className="bg-[#09090b] border-zinc-800">
-              {(!latestMetric?.extra?.top_cpu_processes || latestMetric.extra.top_cpu_processes.length === 0) ? (
+              {isViewer ? (
+                <EmptyState
+                  title="Process Table Restricted (Viewer)"
+                  message="Binary paths, PIDs, and endpoint remediation controls require Analyst or Admin clearance."
+                />
+              ) : (!latestMetric?.extra?.top_cpu_processes || latestMetric.extra.top_cpu_processes.length === 0) ? (
                 <EmptyState title="No process telemetry" message="Process auditing telemetry not received in latest sample." />
               ) : (
                 <div className="divide-y divide-zinc-800 text-xs">

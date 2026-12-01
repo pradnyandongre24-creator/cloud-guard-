@@ -2548,6 +2548,15 @@ export function getMockResponse(url: string, method: string = 'get'): any {
     };
   }
 
+  if (cleanUrl.includes('/reopen')) {
+    return {
+      status: 'awaiting_approval',
+      approval: { decided_by: null, decision: null, decided_at: null, comment: null },
+      message: 'Incident re-opened for Cure Gate authorization.',
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   if (cleanUrl.endsWith('/overview/live')) {
     return {
       posture_score: 82,
