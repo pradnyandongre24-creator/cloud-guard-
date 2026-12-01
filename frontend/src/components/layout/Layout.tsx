@@ -1,20 +1,15 @@
 // frontend/src/components/layout/Layout.tsx
 import React from 'react';
 import { Outlet } from 'react-router-dom';
-import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
 export function Layout() {
   return (
-    <div className="flex h-screen overflow-hidden bg-black text-zinc-100 font-sans transition-colors">
-      <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-black">
-        <TopBar />
-        <main className="flex-1 overflow-y-auto p-6 md:p-8 space-y-8 scrollbar-thin bg-black">
-          <Outlet />
-        </main>
-      </div>
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-black text-white font-sans">
+      <TopBar />
+      <main className="flex-1 w-full overflow-y-auto p-4 md:p-6 space-y-6 scrollbar-thin bg-black">
+        <Outlet />
+      </main>
     </div>
   );
 }
-

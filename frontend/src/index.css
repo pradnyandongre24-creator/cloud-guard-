@@ -15,37 +15,27 @@
   }
 }
 
-/* Crisp Monochrome Black & White Theme */
-.dark body {
+/* Pure Monochrome Black & White Surfaces */
+.bg-black {
   background-color: #000000 !important;
-  color: #ffffff !important;
 }
 
-/* Surface Overrides - Pitch Black & Crisp Borders */
-.dark .bg-slate-900,
-.dark .bg-slate-950,
-.dark .bg-gray-900,
-.dark .bg-gray-950 {
+.bg-\[\#09090b\] {
   background-color: #09090b !important;
 }
 
-.dark .border-slate-800,
-.dark .border-slate-700,
-.dark .border-gray-800 {
+.border-zinc-800,
+.border-\[\#27272a\] {
   border-color: #27272a !important;
 }
 
-.dark .border-slate-100 {
-  border-color: #18181b !important;
-}
-
-/* White Glow Accents */
-.glow-white {
-  box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
-}
-
-.glow-white-sm {
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.15);
+.glow-white,
+.glow-white-sm,
+.glow-yellow,
+.glow-yellow-sm,
+.glow-cyan,
+.glow-cyan-sm {
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.12);
 }
 
 @layer utilities {

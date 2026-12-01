@@ -363,6 +363,33 @@ class IncidentStore:
 
         return self.get_incident(incident_id) # type: ignore
 
+    def reopen_incident(self, incident_id: str, decided_by: str = "Operator") -> dict[str, Any]:
+        """Re-opens an expired, rejected, or rolled-back incident back to awaiting_approval."""
+        inc = self.get_incident(incident_id)
+        if not inc:
+            raise ValueError(f"Incident {incident_id} not found")
+
+        now_epoch = time.time()
+        approval_meta = {
+            "decided_by": None,
+            "decision": None,
+            "decided_at": None,
+            "comment": f"Re-opened for review by {decided_by}.",
+        }
+        with self._get_connection() as conn:
+            conn.execute("""
+            UPDATE incidents
+            SET status = 'awaiting_approval', approval = ?, created_epoch = ?, outcome_summary = ?
+            WHERE incident_id = ?
+            """, (
+                json.dumps(approval_meta),
+                now_epoch,
+                f"Re-opened by {decided_by}. Awaiting operator cure authorization.",
+                incident_id,
+            ))
+            conn.commit()
+        return self.get_incident(incident_id) # type: ignore
+
     def _row_to_dict(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
             "incident_id": row["incident_id"],

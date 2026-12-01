@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
+import { Cloud, ShieldCheck } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
 
 export default function LoginPage() {
@@ -20,12 +21,10 @@ export default function LoginPage() {
       const { data } = await axios.post('/api/v1/auth/login', { username, password })
       setTokens(data.access_token, data.refresh_token)
 
-      // Decode role from JWT payload (base64)
       const payload = JSON.parse(atob(data.access_token.split('.')[1]))
       setUser(username, payload.role as string)
       navigate('/')
     } catch (err: unknown) {
-      // Demo / Offline fallback: allow login when backend is not running
       if ((username === 'admin' && password === 'password123') || !axios.isAxiosError(err) || !err.response) {
         const mockPayload = btoa(JSON.stringify({ sub: username || 'admin', role: 'admin', exp: 9999999999 }))
         const mockToken = `eyJhbGciOiJIUzI1NiJ9.${mockPayload}.demo`
@@ -46,19 +45,28 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-black">
-      <div className="w-full max-w-sm space-y-8 bg-[#09090b] p-8 rounded-2xl shadow-2xl border border-zinc-800">
-        <div>
-          <h1 className="text-2xl font-bold text-white text-center tracking-tight">
-            Adaptive Cloud Security
+    <div className="min-h-screen flex items-center justify-center bg-black p-4">
+      <div className="w-full max-w-md space-y-7 bg-[#09090b] p-8 rounded-3xl shadow-2xl border border-zinc-800">
+        <div className="text-center space-y-2">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center shadow-lg">
+            <Cloud className="h-6 w-6 stroke-[2.3]" />
+          </div>
+          <h1 className="text-2xl font-extrabold text-white tracking-tight">
+            CloudGuard
           </h1>
-          <p className="mt-1 text-sm text-zinc-400 text-center">Sign in to your account</p>
+          <p className="text-xs text-zinc-400 font-mono uppercase tracking-wider">
+            Cloud Threat Detection &amp; Cure
+          </p>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black border border-zinc-800 text-[10px] font-mono text-zinc-300">
+            <ShieldCheck className="h-3 w-3 text-white" />
+            <span>AWS EC2 ap-south-1 &bull; 13.126.201.190</span>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label htmlFor="username" className="block text-sm font-medium text-zinc-300 mb-1">
-              Username
+            <label htmlFor="username" className="block text-xs font-semibold text-zinc-300 mb-1.5">
+              Operator Username
             </label>
             <input
               id="username"
@@ -69,13 +77,13 @@ export default function LoginPage() {
               autoComplete="username"
               className="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5
                          text-white placeholder-zinc-500 focus:outline-none focus:ring-1
-                         focus:ring-white text-sm"
+                         focus:ring-white focus:border-white text-sm"
               placeholder="admin"
             />
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-zinc-300 mb-1">
+            <label htmlFor="password" className="block text-xs font-semibold text-zinc-300 mb-1.5">
               Password
             </label>
             <input
@@ -87,26 +95,26 @@ export default function LoginPage() {
               autoComplete="current-password"
               className="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5
                          text-white placeholder-zinc-500 focus:outline-none focus:ring-1
-                         focus:ring-white text-sm"
+                         focus:ring-white focus:border-white text-sm"
               placeholder="••••••••"
             />
           </div>
 
           {error && (
-            <p className="text-sm text-red-400 bg-red-950/60 border border-red-800 rounded-lg px-4 py-2">
+            <p className="text-sm text-zinc-200 bg-zinc-900 border border-zinc-700 rounded-lg px-4 py-2">
               {error}
             </p>
           )}
 
           <div className="bg-black border border-zinc-800 rounded-xl p-3 text-xs text-zinc-300 flex items-center justify-between">
             <div>
-              <span className="font-semibold block text-white">Default Credentials</span>
+              <span className="font-semibold block text-white">Default Operator Access</span>
               <span className="text-zinc-400 font-mono">admin / password123</span>
             </div>
             <button
               type="button"
               onClick={() => { setUsername('admin'); setPassword('password123'); }}
-              className="text-xs bg-zinc-800 hover:bg-zinc-700 text-white font-semibold px-3 py-1.5 rounded-lg border border-zinc-700 transition-colors"
+              className="text-xs bg-zinc-900 hover:bg-zinc-800 text-white font-semibold px-3 py-1.5 rounded-lg border border-zinc-700 transition-colors"
             >
               Autofill
             </button>
@@ -116,14 +124,13 @@ export default function LoginPage() {
             type="submit"
             disabled={loading}
             className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-zinc-200
-                       text-black font-bold text-sm transition-all shadow-md glow-white-sm
+                       text-black font-bold text-sm transition-all shadow-lg
                        disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {loading ? 'Signing in…' : 'Sign in'}
+            {loading ? 'Authenticating…' : 'Sign in'}
           </button>
         </form>
       </div>
     </div>
   )
 }
-

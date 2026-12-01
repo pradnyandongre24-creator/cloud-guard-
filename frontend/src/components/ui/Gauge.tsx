@@ -14,13 +14,6 @@ export function Gauge({ score, size = 120, label = 'Health Score' }: GaugeProps)
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (normalizedScore / 100) * circumference;
 
-  let color = '#10b981'; // emerald
-  if (normalizedScore < 50) {
-    color = '#f43f5e'; // rose
-  } else if (normalizedScore < 80) {
-    color = '#f59e0b'; // amber
-  }
-
   return (
     <div className="flex flex-col items-center justify-center">
       <div className="relative" style={{ width: size, height: size }}>
@@ -31,29 +24,28 @@ export function Gauge({ score, size = 120, label = 'Health Score' }: GaugeProps)
             r={radius}
             stroke="currentColor"
             strokeWidth={strokeWidth}
-            className="text-slate-100 dark:text-slate-800"
+            className="text-zinc-800"
             fill="transparent"
           />
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={color}
+            stroke="#ffffff"
             strokeWidth={strokeWidth}
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
             strokeLinecap="round"
             fill="transparent"
-            className="transition-all duration-1000 ease-out"
+            className="transition-all duration-700 ease-out"
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">{Math.round(score)}</span>
-          <span className="text-[10px] uppercase font-semibold text-slate-400">/ 100</span>
+          <span className="text-2xl font-bold tracking-tight text-white">{Math.round(score)}</span>
+          <span className="text-[10px] uppercase font-semibold text-zinc-400">/ 100</span>
         </div>
       </div>
-      {label && <span className="mt-2 text-xs font-medium text-slate-500 dark:text-slate-400">{label}</span>}
+      {label && <span className="mt-2 text-xs font-medium text-zinc-400">{label}</span>}
     </div>
   );
 }
-

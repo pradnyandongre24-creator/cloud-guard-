@@ -25,6 +25,18 @@ export default defineConfig({
         target: 'http://127.0.0.1:8001',
         changeOrigin: true,
       },
+      '/cloud-topics': {
+        target: 'http://127.0.0.1:8001',
+        changeOrigin: true,
+      },
+      '/overview/live': {
+        target: 'http://127.0.0.1:8001',
+        changeOrigin: true,
+      },
+      '/cloud-threat': {
+        target: 'http://127.0.0.1:8001',
+        changeOrigin: true,
+      },
       // Proxy API calls to the FastAPI backend in dev
       '/api': {
         target: 'http://localhost:8000',

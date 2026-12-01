@@ -28,6 +28,7 @@ from app.api.v1.routes import (
     auth,
     blocklist,
     classifications,
+    cloud_topics,
     dashboard,
     detections,
     events,
@@ -216,6 +217,7 @@ app.include_router(blocklist.router, prefix=v1)
 app.include_router(learning.router, prefix=v1)
 app.include_router(reports.router, prefix=v1)
 app.include_router(audit.router, prefix=v1)
+app.include_router(cloud_topics.router, prefix=v1)
 
 # Route groups (stubs returning 501 until implemented)
 app.include_router(metrics_router, prefix=v1)

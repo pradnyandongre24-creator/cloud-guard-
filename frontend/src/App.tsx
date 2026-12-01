@@ -6,17 +6,12 @@ import { ToastProvider } from '@/components/ui/Toast';
 import { Layout } from '@/components/layout/Layout';
 import { useAuthStore } from '@/store/authStore';
 
-// Page components
+// Active working pages
 import LoginPage from '@/pages/LoginPage';
 import { OverviewPage } from '@/pages/OverviewPage';
+import CloudTopicsPage from '@/pages/CloudTopicsPage';
 import { MonitoringPage } from '@/pages/MonitoringPage';
-import AttackDetectionClassificationPage from '@/pages/AttackDetectionClassificationPage';
 import { RcaPage } from '@/pages/RcaPage';
-import ThreatPredictionPage from '@/pages/ThreatPredictionPage';
-import MaintenancePage from '@/pages/MaintenancePage';
-import ResponsesPage from '@/pages/ResponsesPage';
-import ModelsLearningPage from '@/pages/ModelsLearningPage';
-import ReportsAuditPage from '@/pages/ReportsAuditPage';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -45,16 +40,16 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     if (this.state.hasError) {
       return (
         <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center">
-          <div className="max-w-md w-full bg-zinc-950 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="w-12 h-12 rounded-xl bg-red-950/60 border border-red-500/40 text-red-400 flex items-center justify-center mx-auto text-xl font-bold">
+          <div className="max-w-md w-full bg-[#09090b] border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div className="w-12 h-12 rounded-xl bg-white text-black flex items-center justify-center mx-auto text-xl font-bold">
               !
             </div>
-            <h2 className="text-lg font-bold text-white">AdaptiveCloud UI Recovery</h2>
+            <h2 className="text-lg font-bold text-white">CloudGuard UI Recovery</h2>
             <p className="text-xs text-zinc-400">
-              The application encountered a transient render exception. You can reload or proceed to monitoring.
+              The application encountered a transient render exception.
             </p>
             {this.state.error && (
-              <div className="bg-black/80 border border-zinc-800 rounded-lg p-3 text-[11px] font-mono text-zinc-400 text-left overflow-x-auto">
+              <div className="bg-black border border-zinc-800 rounded-lg p-3 text-[11px] font-mono text-zinc-300 text-left overflow-x-auto">
                 {this.state.error.message}
               </div>
             )}
@@ -62,18 +57,18 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
               <button
                 onClick={() => {
                   this.setState({ hasError: false, error: null });
-                  window.location.href = '/monitoring';
+                  window.location.href = '/';
                 }}
-                className="px-4 py-2 bg-white text-black font-semibold text-xs rounded-xl hover:bg-zinc-200 transition-all"
+                className="px-4 py-2 bg-white text-black font-bold text-xs rounded-xl hover:bg-zinc-200 transition-all"
               >
-                Go to Fleet Monitoring
+                Go to Command Center
               </button>
               <button
                 onClick={() => {
                   this.setState({ hasError: false, error: null });
                   window.location.reload();
                 }}
-                className="px-4 py-2 border border-zinc-700 hover:bg-zinc-800 text-white font-semibold text-xs rounded-xl transition-all"
+                className="px-4 py-2 border border-zinc-700 hover:bg-zinc-900 text-white font-semibold text-xs rounded-xl transition-all"
               >
                 Reload
               </button>
@@ -119,15 +114,9 @@ export default function App() {
               }
             >
               <Route path="/" element={<OverviewPage />} />
+              <Route path="/cloud-topics" element={<CloudTopicsPage />} />
               <Route path="/monitoring" element={<MonitoringPage />} />
-              <Route path="/detections" element={<AttackDetectionClassificationPage />} />
-              <Route path="/classifications" element={<AttackDetectionClassificationPage />} />
               <Route path="/rca" element={<RcaPage />} />
-              <Route path="/predictions" element={<ThreatPredictionPage />} />
-              <Route path="/maintenance" element={<MaintenancePage />} />
-              <Route path="/responses" element={<ResponsesPage />} />
-              <Route path="/learning" element={<ModelsLearningPage />} />
-              <Route path="/reports" element={<ReportsAuditPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

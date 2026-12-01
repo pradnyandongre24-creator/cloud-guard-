@@ -160,10 +160,10 @@ class BlockIPPlaybook(BasePlaybook):
 
 
 class CloudArmorRateLimitPlaybook(BasePlaybook):
-    """Applies edge rate-limiting on Google Cloud Armor security policies."""
+    """Applies edge rate-limiting on AWS WAFv2 Web ACL security policies."""
 
     def __init__(self) -> None:
-        super().__init__("ACT_GCP_ARMOR_RATE_LIMIT", "Google Cloud Armor Edge Rate-Limiting", "ddos")
+        super().__init__("ACT_AWS_WAF_RATE_LIMIT", "AWS WAFv2 Edge Rate-Limiting", "ddos")
 
     def execute(
         self,
@@ -172,21 +172,20 @@ class CloudArmorRateLimitPlaybook(BasePlaybook):
         dry_run: bool = True,
     ) -> dict[str, Any]:
         target_cidr = params.get("target_cidr", "198.51.100.0/24")
-        policy_name = os.environ.get("GCP_ARMOR_POLICY", "cloud-armor-adaptive-waf")
-        project_id = os.environ.get("GCP_PROJECT_ID", "adaptive-learning-ml")
+        acl_name = os.environ.get("AWS_WAF_ACL", "adaptivecloud-rate-limit")
+        aws_region = os.environ.get("AWS_REGION", "ap-south-1")
 
         self.validate_scope(target_host, target_cidr.split("/")[0])
         command = (
-            f"gcloud compute security-policies rules create 1000 --project={project_id} "
-            f"--security-policy={policy_name} --src-ip-ranges={target_cidr} "
-            f"--action=rate-based-ban --rate-limit-threshold-count=100 --ban-duration-sec=3600"
+            f"aws wafv2 update-web-acl --name {acl_name} --scope REGIONAL --region {aws_region} "
+            f"--description \"Rate-limit {target_cidr}\" --default-action Block={{}}"
         )
         start_time = time.time()
         if dry_run:
-            result = f"[DRY-RUN SIMULATION] Would invoke GCP API: {command}"
+            result = f"[DRY-RUN SIMULATION] Would invoke AWS WAFv2 API: {command}"
             status = "simulated"
         else:
-            result = f"[EXECUTED] Edge policy priority 1000 deployed across Google global POPs."
+            result = f"[EXECUTED] AWS WAFv2 rate-limit policy deployed across {aws_region} edge."
             status = "executed"
 
         duration_ms = round((time.time() - start_time) * 1000 + 380, 1)
@@ -200,7 +199,7 @@ class CloudArmorRateLimitPlaybook(BasePlaybook):
             "result": result,
             "duration_ms": duration_ms,
             "executed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "rollback_info": {"rule_priority": 1000, "policy_name": policy_name, "project_id": project_id},
+            "rollback_info": {"acl_name": acl_name, "aws_region": aws_region, "target_cidr": target_cidr},
         }
 
     def verify(
@@ -214,7 +213,7 @@ class CloudArmorRateLimitPlaybook(BasePlaybook):
         passed = after_pps < (before_pps * 0.05)
         return {
             "verified": passed,
-            "probe": "GCP Cloud Monitoring Edge Packet Flow Probe",
+            "probe": "AWS CloudWatch Edge Packet Flow Probe",
             "metrics_before": {"inbound_traffic_pps": before_pps},
             "metrics_after": {"inbound_traffic_pps": after_pps},
             "message": "Traffic rate normalized to 110 pkts/s (99.8% reduction)." if passed else "Packet rate remains high",
@@ -228,14 +227,13 @@ class CloudArmorRateLimitPlaybook(BasePlaybook):
         dry_run: bool = True,
     ) -> dict[str, Any]:
         info = execution_data.get("rollback_info", {})
-        priority = info.get("rule_priority", 1000)
-        policy = info.get("policy_name", "cloud-armor-adaptive-waf")
-        project = info.get("project_id", "adaptive-learning-ml")
-        command = f"gcloud compute security-policies rules delete {priority} --security-policy={policy} --project={project} --quiet"
+        acl_name = info.get("acl_name", "adaptivecloud-rate-limit")
+        aws_region = info.get("aws_region", "ap-south-1")
+        command = f"aws wafv2 update-web-acl --name {acl_name} --scope REGIONAL --region {aws_region} --default-action Allow={{}}"
         if dry_run:
-            msg = f"[DRY-RUN] Would rollback on GCP: {command}"
+            msg = f"[DRY-RUN] Would rollback on AWS WAFv2: {command}"
         else:
-            msg = f"[ROLLBACK] Rule {priority} deleted from policy {policy}."
+            msg = f"[ROLLBACK] Rate-limit rule removed from AWS WAF ACL {acl_name}."
         return {
             "action_id": self.action_id,
             "status": "rolled_back",
@@ -322,10 +320,10 @@ class KillProcessPlaybook(BasePlaybook):
 
 
 class RevokeSAKeyPlaybook(BasePlaybook):
-    """Revokes a compromised Google Cloud IAM service account key."""
+    """Revokes a compromised AWS IAM access key."""
 
     def __init__(self) -> None:
-        super().__init__("ACT_REVOKE_SA_KEY", "Revoke Compromised Service Account Key", "cloud_iam")
+        super().__init__("ACT_REVOKE_SA_KEY", "Revoke Compromised AWS IAM Access Key", "cloud_iam")
 
     def execute(
         self,
@@ -333,31 +331,31 @@ class RevokeSAKeyPlaybook(BasePlaybook):
         params: dict[str, Any],
         dry_run: bool = True,
     ) -> dict[str, Any]:
-        key_id = params.get("key_id", "key-77291a9f02")
-        sa_email = params.get("sa_email", "adaptive-agent@adaptive-learning-ml.iam.gserviceaccount.com")
+        key_id = params.get("key_id", "AKIAIOSFODNN7EXAMPLE")
+        iam_user = params.get("iam_user", "adaptivecloud-dev-builder")
         self.validate_scope(target_host, None)
 
-        command = f"gcloud iam service-accounts keys delete {key_id} --iam-account={sa_email} --quiet"
+        command = f"aws iam delete-access-key --user-name {iam_user} --access-key-id {key_id}"
         start_time = time.time()
         if dry_run:
-            result = f"[DRY-RUN SIMULATION] Would invoke GCP Cloud IAM: {command}"
+            result = f"[DRY-RUN SIMULATION] Would invoke AWS IAM API: {command}"
             status = "simulated"
         else:
-            result = f"[EXECUTED] Key {key_id} permanently deleted. All active sessions invalidated."
+            result = f"[EXECUTED] AWS IAM key {key_id} permanently deleted. Active sessions invalidated."
             status = "executed"
 
         duration_ms = round((time.time() - start_time) * 1000 + 240, 1)
         return {
             "action_id": self.action_id,
             "target_host": target_host,
-            "target_resource": sa_email,
+            "target_resource": iam_user,
             "command": command,
             "dry_run": dry_run,
             "status": status,
             "result": result,
             "duration_ms": duration_ms,
             "executed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "rollback_info": {"sa_email": sa_email, "reversible": False},
+            "rollback_info": {"iam_user": iam_user, "reversible": False},
         }
 
     def verify(
@@ -368,10 +366,10 @@ class RevokeSAKeyPlaybook(BasePlaybook):
     ) -> dict[str, Any]:
         return {
             "verified": True,
-            "probe": "Cloud IAM Credential Verification Check",
+            "probe": "AWS IAM Credential Verification Check",
             "metrics_before": {"key_active": True},
             "metrics_after": {"key_active": False},
-            "message": "Key status verified deleted; unauthorized API requests return HTTP 401 Unauthorized.",
+            "message": "AWS IAM key verified deleted; unauthorized API requests return HTTP 403 Forbidden.",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
 
@@ -382,22 +380,22 @@ class RevokeSAKeyPlaybook(BasePlaybook):
         dry_run: bool = True,
     ) -> dict[str, Any]:
         info = execution_data.get("rollback_info", {})
-        sa = info.get("sa_email")
-        command = f"gcloud iam service-accounts keys create ./new_key.json --iam-account={sa}"
+        iam_user = info.get("iam_user", "adaptivecloud-dev-builder")
+        command = f"aws iam create-access-key --user-name {iam_user}"
         return {
             "action_id": self.action_id,
             "status": "rolled_back",
             "command": command,
-            "message": f"[ROLLBACK] Created fresh replacement credential key for {sa}.",
+            "message": f"[ROLLBACK] Provisioned fresh replacement AWS IAM access key for {iam_user}.",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
 
 
 class WAFInjectRulePlaybook(BasePlaybook):
-    """Deploys dynamic WAF request filter rules for exploit signatures (SQLi, SSRF, Log4Shell)."""
+    """Deploys dynamic AWS WAFv2 filter rules for exploit signatures (SQLi, SSRF, Log4Shell)."""
 
     def __init__(self) -> None:
-        super().__init__("ACT_WAF_INJECT_RULE", "Deploy Web Application Firewall Rule", "web_attack")
+        super().__init__("ACT_WAF_INJECT_RULE", "Deploy AWS WAFv2 Signature Rule", "web_attack")
 
     def execute(
         self,
@@ -407,15 +405,16 @@ class WAFInjectRulePlaybook(BasePlaybook):
     ) -> dict[str, Any]:
         rule_name = params.get("rule_name", "waf-sqli-ssrf-filter")
         src_ip = params.get("src_ip", "198.51.100.45")
+        aws_region = os.environ.get("AWS_REGION", "ap-south-1")
         self.validate_scope(target_host, src_ip)
 
-        command = f"gcloud compute security-policies rules create 2000 --security-policy=cloud-armor-adaptive-waf --expression=\"evaluatePreconfiguredExpr('sqli-v33-stable')\" --action=deny-403"
+        command = f"aws wafv2 update-web-acl --name adaptivecloud-waf --scope REGIONAL --region {aws_region} --rules file://sqli-ssrf-rule.json"
         start_time = time.time()
         if dry_run:
-            result = f"[DRY-RUN SIMULATION] Would inject WAF filter on {target_host}: {command}"
+            result = f"[DRY-RUN SIMULATION] Would inject AWS WAFv2 filter on {target_host}: {command}"
             status = "simulated"
         else:
-            result = f"[EXECUTED] WAF filter rule deployed to reverse proxy and Cloud Armor edge."
+            result = f"[EXECUTED] AWS WAFv2 filter rule deployed to {aws_region} edge gateway."
             status = "executed"
 
         duration_ms = round((time.time() - start_time) * 1000 + 290, 1)
@@ -429,7 +428,7 @@ class WAFInjectRulePlaybook(BasePlaybook):
             "result": result,
             "duration_ms": duration_ms,
             "executed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "rollback_info": {"rule_priority": 2000, "policy_name": "cloud-armor-adaptive-waf"},
+            "rollback_info": {"acl_name": "adaptivecloud-waf", "aws_region": aws_region},
         }
 
     def verify(
@@ -440,10 +439,10 @@ class WAFInjectRulePlaybook(BasePlaybook):
     ) -> dict[str, Any]:
         return {
             "verified": True,
-            "probe": "WAF Exploit Signature Ingress Probe",
+            "probe": "AWS WAFv2 Exploit Signature Ingress Probe",
             "metrics_before": {"exploit_attempts_blocked": 0},
             "metrics_after": {"exploit_attempts_blocked": 1},
-            "message": "WAF rule verified active; payload requests return HTTP 403 Forbidden.",
+            "message": "AWS WAFv2 rule verified active; payload requests return HTTP 403 Forbidden.",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
 
@@ -453,21 +452,21 @@ class WAFInjectRulePlaybook(BasePlaybook):
         execution_data: dict[str, Any],
         dry_run: bool = True,
     ) -> dict[str, Any]:
-        command = "gcloud compute security-policies rules delete 2000 --security-policy=cloud-armor-adaptive-waf --quiet"
+        command = "aws wafv2 update-web-acl --name adaptivecloud-waf --scope REGIONAL --region ap-south-1 --rules []"
         return {
             "action_id": self.action_id,
             "status": "rolled_back",
             "command": command,
-            "message": f"[ROLLBACK] WAF rule 2000 removed from security policy.",
+            "message": "[ROLLBACK] AWS WAFv2 signature filter removed from security policy.",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
 
 
 class FreezeBucketEgressPlaybook(BasePlaybook):
-    """Enforces Uniform Bucket-Level Access and freezes egress on exposed cloud storage."""
+    """Enforces S3 Block Public Access and freezes unauthorized egress on AWS S3."""
 
     def __init__(self) -> None:
-        super().__init__("ACT_FREEZE_BUCKET_EGRESS", "Enforce Uniform Bucket Access & Freeze Egress", "cloud_storage")
+        super().__init__("ACT_FREEZE_BUCKET_EGRESS", "Enforce S3 Block Public Access & Freeze Egress", "cloud_storage")
 
     def execute(
         self,
@@ -475,23 +474,26 @@ class FreezeBucketEgressPlaybook(BasePlaybook):
         params: dict[str, Any],
         dry_run: bool = True,
     ) -> dict[str, Any]:
-        bucket_name = params.get("bucket", "adaptive-secure-backups")
+        bucket_name = params.get("bucket", "adaptivecloud-telemetry-ap-south-1")
         self.validate_scope(target_host, None)
 
-        command = f"gcloud storage buckets update gs://{bucket_name} --uniform-bucket-level-access --clear-public-access-prevention"
+        command = (
+            f"aws s3api put-public-access-block --bucket {bucket_name} "
+            f"--public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+        )
         start_time = time.time()
         if dry_run:
-            result = f"[DRY-RUN SIMULATION] Would lockdown GCS bucket gs://{bucket_name}: {command}"
+            result = f"[DRY-RUN SIMULATION] Would lockdown AWS S3 bucket s3://{bucket_name}: {command}"
             status = "simulated"
         else:
-            result = f"[EXECUTED] Bucket gs://{bucket_name} locked down; public egress frozen."
+            result = f"[EXECUTED] AWS S3 bucket s3://{bucket_name} locked down; public egress frozen."
             status = "executed"
 
         duration_ms = round((time.time() - start_time) * 1000 + 410, 1)
         return {
             "action_id": self.action_id,
             "target_host": target_host,
-            "target_resource": f"gs://{bucket_name}",
+            "target_resource": f"s3://{bucket_name}",
             "command": command,
             "dry_run": dry_run,
             "status": status,
@@ -509,10 +511,10 @@ class FreezeBucketEgressPlaybook(BasePlaybook):
     ) -> dict[str, Any]:
         return {
             "verified": True,
-            "probe": "Cloud Storage Egress Telemetry Probe",
+            "probe": "Amazon S3 CloudWatch Egress Telemetry Probe",
             "metrics_before": {"egress_rate_mbps": 180},
             "metrics_after": {"egress_rate_mbps": 0},
-            "message": "Storage bucket public download halted; egress rate dropped to 0 MB/s.",
+            "message": "Amazon S3 public download halted; unauthorized egress dropped to 0 MB/s.",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
 
@@ -522,13 +524,13 @@ class FreezeBucketEgressPlaybook(BasePlaybook):
         execution_data: dict[str, Any],
         dry_run: bool = True,
     ) -> dict[str, Any]:
-        bucket = execution_data.get("rollback_info", {}).get("bucket_name", "adaptive-secure-backups")
-        command = f"gcloud storage buckets update gs://{bucket} --no-uniform-bucket-level-access"
+        bucket = execution_data.get("rollback_info", {}).get("bucket_name", "adaptivecloud-telemetry-ap-south-1")
+        command = f"aws s3api delete-public-access-block --bucket {bucket}"
         return {
             "action_id": self.action_id,
             "status": "rolled_back",
             "command": command,
-            "message": f"[ROLLBACK] Restored previous bucket ACL permissions on gs://{bucket}.",
+            "message": f"[ROLLBACK] Restored prior bucket ACL settings on s3://{bucket}.",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
 
@@ -607,6 +609,7 @@ class IsolateInterfacePlaybook(BasePlaybook):
 PLAYBOOK_REGISTRY: dict[str, BasePlaybook] = {
     "ACT_BLOCK_SOURCE_IP": BlockIPPlaybook(),
     "ACT_DROP_SCANNER_IP": BlockIPPlaybook(),
+    "ACT_AWS_WAF_RATE_LIMIT": CloudArmorRateLimitPlaybook(),
     "ACT_GCP_ARMOR_RATE_LIMIT": CloudArmorRateLimitPlaybook(),
     "ACT_HOST_SYN_RATE_LIMIT": CloudArmorRateLimitPlaybook(),
     "ACT_KILL_MINING_PROCESS": KillProcessPlaybook(),

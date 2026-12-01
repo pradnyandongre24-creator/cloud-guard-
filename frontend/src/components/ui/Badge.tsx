@@ -26,13 +26,13 @@ export function Badge({ children, variant = 'neutral', className, ...props }: Ba
     neutral: 'bg-zinc-900 text-zinc-300 border border-zinc-800',
     indigo: 'bg-white text-black font-semibold border border-white',
     white: 'bg-white text-black font-semibold border border-white',
-    emerald: 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/60',
-    amber: 'bg-amber-950/60 text-amber-300 border border-amber-800/60',
-    rose: 'bg-rose-950/60 text-rose-300 border border-rose-800/60',
+    emerald: 'bg-zinc-900 text-white border border-zinc-600',
+    amber: 'bg-zinc-900 text-zinc-200 border border-zinc-600',
+    rose: 'bg-zinc-950 text-white border border-zinc-500',
     outline: 'border border-zinc-700 text-zinc-200 bg-transparent',
-    success: 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/60',
-    warning: 'bg-amber-950/60 text-amber-300 border border-amber-800/60',
-    danger: 'bg-rose-950/60 text-rose-300 border border-rose-800/60',
+    success: 'bg-zinc-900 text-white border border-zinc-600',
+    warning: 'bg-zinc-900 text-zinc-200 border border-zinc-600',
+    danger: 'bg-zinc-950 text-white border border-zinc-500',
   };
 
   return (

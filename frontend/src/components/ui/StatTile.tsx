@@ -20,24 +20,19 @@ export function StatTile({ label, value, subtext, icon, trend, className }: Stat
     <div
       className={twMerge(
         clsx(
-          'p-5 rounded-2xl border border-zinc-800 bg-[#09090b] flex flex-col justify-between transition-colors',
+          'p-5 rounded-2xl border border-zinc-800 bg-[#09090b] flex flex-col justify-between transition-colors hover:border-zinc-600',
           className
         )
       )}
     >
       <div className="flex items-center justify-between text-zinc-400">
         <span className="text-[11px] font-mono uppercase tracking-wider">{label}</span>
-        {icon && <span className="text-zinc-400">{icon}</span>}
+        {icon && <span className="text-white">{icon}</span>}
       </div>
       <div className="mt-3 flex items-baseline justify-between">
         <div className="text-2xl font-bold tracking-tight text-white">{value}</div>
         {trend && (
-          <span
-            className={clsx(
-              'text-xs font-medium',
-              trend.isPositive ? 'text-emerald-400' : 'text-zinc-400'
-            )}
-          >
+          <span className="text-xs font-medium text-zinc-300">
             {trend.value}
           </span>
         )}

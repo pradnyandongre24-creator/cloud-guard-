@@ -65,13 +65,13 @@
       ],
       "recommended_actions": [
         {
-          "action_id": "ACT_GCP_ARMOR_RATE_LIMIT",
-          "name": "Google Cloud Armor Edge Rate-Limiting",
-          "description": "Deploy rate-based ban rule on Google Cloud Armor security policy at global edge",
+          "action_id": "ACT_AWS_WAF_RATE_LIMIT",
+          "name": "AWS WAF Edge Rate-Limiting",
+          "description": "Deploy rate-based ban rule on AWS WAFv2 security policy at edge",
           "risk_level": "low",
           "reversible": true,
-          "rollback_steps": "Delete or disable rate-limit rule in Cloud Armor security policy",
-          "expected_outcome": "Attacking botnet packets dropped at edge POPs before entering VPC network"
+          "rollback_steps": "Delete or disable rate-limit rule in AWS WAFv2 ACL",
+          "expected_outcome": "Attacking botnet packets dropped at AWS edge before entering VPC network"
         },
         {
           "action_id": "ACT_HOST_SYN_RATE_LIMIT",
@@ -323,12 +323,12 @@
       "recommended_actions": [
         {
           "action_id": "ACT_REVOKE_SA_KEY",
-          "name": "Revoke Compromised Service Account Key",
-          "description": "Immediately delete compromised service account key via gcloud / Cloud IAM API",
+          "name": "Revoke Compromised AWS IAM Access Key",
+          "description": "Immediately delete compromised IAM access key via AWS IAM API",
           "risk_level": "high",
           "reversible": false,
-          "rollback_steps": "Generate and provision new service account key to authorized services",
-          "expected_outcome": "Adversary immediately loses all access to Google Cloud project resources"
+          "rollback_steps": "Generate and provision new IAM access key to authorized workloads",
+          "expected_outcome": "Adversary immediately loses all access to AWS account resources"
         }
       ]
     },
@@ -353,12 +353,12 @@
       "recommended_actions": [
         {
           "action_id": "ACT_FREEZE_BUCKET_EGRESS",
-          "name": "Enforce Uniform Bucket Access & Freeze Egress",
-          "description": "Enable uniform bucket-level access and temporarily halt public egress transfers",
+          "name": "Enforce S3 Block Public Access & Freeze Egress",
+          "description": "Enable S3 BlockPublicAcls / RestrictPublicBuckets and halt public egress transfers",
           "risk_level": "high",
           "reversible": true,
-          "rollback_steps": "Restore previous bucket ACLs and remove transfer freeze",
-          "expected_outcome": "Immediate cessation of data exfiltration while data integrity remains intact"
+          "rollback_steps": "Restore previous S3 bucket ACLs and remove transfer freeze",
+          "expected_outcome": "Immediate cessation of data exfiltration while S3 data integrity remains intact"
         }
       ]
     },

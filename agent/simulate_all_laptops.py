@@ -31,6 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from core.cloud_topics_engine import cloud_topics_engine
 from core.incident_store import incident_store
 from core.rca_engine import rca_engine
 from core.tier_classifiers import tier_classifiers
@@ -54,12 +55,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger("MultiLaptopSimulator")
 
-# Storage for all 4 laptops
+# Storage for all 4 physical laptops + AWS Cloud Gateway
 fleet_history: dict[str, collections.deque[dict[str, Any]]] = {
     "host-laptop-01": collections.deque(maxlen=HISTORY_LEN),
     "host-laptop-02": collections.deque(maxlen=HISTORY_LEN),
     "host-laptop-03": collections.deque(maxlen=HISTORY_LEN),
     "host-laptop-04": collections.deque(maxlen=HISTORY_LEN),
+    "host-cloud-01": collections.deque(maxlen=HISTORY_LEN),
 }
 dynamic_peers: dict[str, dict[str, Any]] = {}
 fleet_lock = threading.Lock()
@@ -176,11 +178,31 @@ def generate_fleet_snapshots() -> None:
         },
     }
 
+    # AWS CLOUD GATEWAY: AWS-EC2-SOUTH-01 (ap-south-1)
+    snap_cloud = {
+        "id": f"m-cloud-{int(now_ts * 1000)}",
+        "host_id": "host-cloud-01",
+        "ts": iso_ts,
+        "cpu": round(26.0 + 4.0 * ((t % 3) - 1.5), 1),
+        "mem": 46.8,
+        "disk": 39.5,
+        "conn_count": max(64, real_conns + 30),
+        "load": 1.1,
+        "extra": {
+            "top_cpu_processes": [
+                {"name": "aws-vpc-ingress-proxy", "pid": 2040, "cpu_percent": 12.4},
+                {"name": "cloud-waf-guard", "pid": 2042, "cpu_percent": 6.8},
+                {"name": "postgres", "pid": 1420, "cpu_percent": 4.2},
+            ]
+        },
+    }
+
     with fleet_lock:
         fleet_history["host-laptop-01"].append(snap_1)
         fleet_history["host-laptop-02"].append(snap_2)
         fleet_history["host-laptop-03"].append(snap_3)
         fleet_history["host-laptop-04"].append(snap_4)
+        fleet_history["host-cloud-01"].append(snap_cloud)
 
 
 def background_loop() -> None:
@@ -192,8 +214,20 @@ def background_loop() -> None:
     while True:
         try:
             generate_fleet_snapshots()
+            with fleet_lock:
+                l1 = fleet_history["host-laptop-01"][-1]
+                l1_cpu = float(l1["cpu"])
+                l1_conns = int(l1["conn_count"])
+            all_incs = incident_store.list_incidents(limit=100)
+            cured_cnt = sum(1 for i in all_incs if i.get("status") in ("verified", "mitigated"))
+            cloud_topics_engine.record_telemetry_tick(
+                live_cpu=l1_cpu,
+                live_conns=l1_conns,
+                detected_total=len(all_incs),
+                cured_total=cured_cnt,
+            )
             logger.info(
-                "Streaming 4 Laptops -> L1 (You): %4.1f%% | L2: %4.1f%% | L3: %4.1f%% | L4: %4.1f%%",
+                "Streaming 4 Laptops + AWS -> L1 (You): %4.1f%% | L2: %4.1f%% | L3: %4.1f%% | L4: %4.1f%%",
                 fleet_history["host-laptop-01"][-1]["cpu"],
                 fleet_history["host-laptop-02"][-1]["cpu"],
                 fleet_history["host-laptop-03"][-1]["cpu"],
@@ -347,6 +381,17 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
                     comment=comment,
                     dry_run=dry_run,
                 )
+                fam = str(updated.get("tier1_family", ""))
+                method = (
+                    "Edge WAF" if fam in ("ddos", "dos", "web_attack")
+                    else "IAM / S3 Lock" if fam in ("cloud_iam", "cloud_storage")
+                    else "Process Quarantine" if fam in ("cryptomining", "privilege_escalation", "host_windows")
+                    else "AWS SG Block"
+                )
+                cloud_topics_engine.record_cure_event(
+                    method,
+                    f"Gate Approved {inc_id} by {decided_by} ({updated.get('tier2_technique') or fam})",
+                )
                 self._set_cors()
                 self.wfile.write(json.dumps(updated).encode("utf-8"))
                 return
@@ -369,6 +414,7 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
                     decided_by=decided_by,
                     comment=comment,
                 )
+                cloud_topics_engine.log_audit("GATE_REJECTED", f"{inc_id} rejected by {decided_by}")
                 self._set_cors()
                 self.wfile.write(json.dumps(updated).encode("utf-8"))
                 return
@@ -393,6 +439,7 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
                     comment=comment,
                     dry_run=dry_run,
                 )
+                cloud_topics_engine.log_audit("GATE_ROLLBACK", f"{inc_id} rolled back by {decided_by}")
                 self._set_cors()
                 self.wfile.write(json.dumps(updated).encode("utf-8"))
                 return
@@ -401,6 +448,145 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
                 self._set_cors()
                 self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
                 return
+
+        # Re-open: POST /incidents/{id}/reopen
+        if "/reopen" in clean:
+            parts = clean.strip("/").split("/")
+            inc_id = parts[1] if len(parts) >= 3 else parts[0]
+            try:
+                decided_by = body.get("decided_by", "Operator")
+                updated = incident_store.reopen_incident(incident_id=inc_id, decided_by=decided_by)
+                cloud_topics_engine.log_audit("GATE_REOPENED", f"{inc_id} re-opened by {decided_by}")
+                self._set_cors()
+                self.wfile.write(json.dumps(updated).encode("utf-8"))
+                return
+            except Exception as e:
+                self.send_response(400)
+                self._set_cors()
+                self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8"))
+                return
+
+        # Live Cloud Threat Simulation & Cure: POST /cloud-threat/simulate
+        if clean in ("/cloud-threat/simulate", "/api/v1/cloud-threat/simulate"):
+            attack_id = str(body.get("attack_id", "CRED_002"))
+            auto_cure = bool(body.get("auto_cure", True))
+            now_ts = time.time()
+            iso_ts = datetime.now(timezone.utc).isoformat()
+
+            scenarios = {
+                "CRED_002": {
+                    "host_id": "AWS-EC2-SOUTH-01 (13.126.201.190)",
+                    "features": {"cpu": 38.0, "ram": 58.0, "failed_logins": 420, "inbound_traffic": 240.0, "active_connections": 72, "src_ip": "198.51.100.45"},
+                    "family": "brute_force",
+                    "technique": "T1110.004 (RDP Credential Stuffing)",
+                    "cure_method": "AWS SG Block",
+                },
+                "DDOS_001": {
+                    "host_id": "AWS-EC2-SOUTH-01 (ap-south-1 VPC)",
+                    "features": {"cpu": 84.0, "ram": 68.0, "failed_logins": 0, "inbound_traffic": 94000.0, "active_connections": 390, "src_ip": "198.51.100.88"},
+                    "family": "ddos",
+                    "technique": "T1498.001 (Volumetric TCP SYN Flood)",
+                    "cure_method": "Edge WAF",
+                },
+                "CRYPTO_001": {
+                    "host_id": "PHYSICAL-LAPTOP-03 (Dev Workstation B)",
+                    "features": {"cpu": 95.4, "ram": 86.0, "failed_logins": 0, "inbound_traffic": 180.0, "active_connections": 48, "src_ip": "192.168.1.103"},
+                    "family": "cryptomining",
+                    "technique": "T1496 (XMRig Resource Hijacking)",
+                    "cure_method": "Process Quarantine",
+                },
+                "EXFIL_001": {
+                    "host_id": "s3://adaptivecloud-telemetry-ap-south-1",
+                    "features": {"cpu": 28.0, "ram": 52.0, "failed_logins": 0, "inbound_traffic": 14500.0, "active_connections": 95, "bucket_egress_burst": 1, "egress_gb": 48, "src_ip": "203.0.113.19"},
+                    "family": "cloud_storage",
+                    "technique": "T1537 (S3 Mass Data Egress)",
+                    "cure_method": "IAM / S3 Lock",
+                },
+                "IAM_001": {
+                    "host_id": "AWS IAM (ap-south-1 Control Plane)",
+                    "features": {"cpu": 22.0, "ram": 48.0, "failed_logins": 4, "inbound_traffic": 130.0, "active_connections": 38, "iam_privilege_abuse": 1, "src_ip": "34.122.45.18"},
+                    "family": "cloud_iam",
+                    "technique": "T1098 (IAM Role Self-Escalation)",
+                    "cure_method": "IAM / S3 Lock",
+                },
+                "RECON_003": {
+                    "host_id": "i-098c54730ff60bf4a (EC2 Metadata)",
+                    "features": {"cpu": 34.0, "ram": 50.0, "failed_logins": 0, "inbound_traffic": 620.0, "active_connections": 64, "ssrf_probe": 1, "src_ip": "198.51.100.77"},
+                    "family": "web_attack",
+                    "technique": "T1552.005 (IMDSv1 SSRF Probe)",
+                    "cure_method": "Edge WAF",
+                },
+            }
+            sc = scenarios.get(attack_id, scenarios["CRED_002"])
+            classification = tier_classifiers.classify(sc["features"])
+            fam = sc["family"]
+            conf = float(classification.get("tier1_confidence", 0.96))
+            rca = rca_engine.analyze(
+                features=sc["features"],
+                tier1_family=fam,
+                tier1_confidence=conf,
+                tier2_technique=sc["technique"],
+                tier2_confidence=0.95,
+                host_id=sc["host_id"],
+                src_ip=sc["features"].get("src_ip"),
+            )
+            inc_id = f"inc-cc-{int(now_ts * 1000)}"
+            incident = {
+                "incident_id": inc_id,
+                "timestamp": iso_ts,
+                "source": "live",
+                "host_id": sc["host_id"],
+                "tier1_family": fam,
+                "tier1_confidence": conf,
+                "tier2_technique": sc["technique"],
+                "tier2_confidence": 0.95,
+                "status": "awaiting_approval",
+                "features": sc["features"],
+                "rca": rca,
+                "recommended_actions": rca.get("recommended_actions", []),
+                "approval": {"decided_by": None, "decision": None, "decided_at": None, "comment": None},
+                "execution_log": [],
+                "outcome_summary": f"Cloud Threat detected on {sc['host_id']}: {sc['technique']}",
+                "created_epoch": now_ts,
+            }
+            saved = incident_store.save_incident(incident)
+            if auto_cure:
+                saved = incident_store.approve_and_execute(
+                    incident_id=inc_id,
+                    decided_by="CloudGuard Auto-Cure",
+                    comment=f"Automated Cloud Cure via {sc['cure_method']}",
+                    dry_run=True,
+                )
+                cloud_topics_engine.record_cure_event(
+                    sc["cure_method"],
+                    f"{inc_id} ({sc['technique']}) cured on {sc['host_id']}",
+                )
+            else:
+                cloud_topics_engine.apply_action("noop", {})
+
+            self._set_cors()
+            self.wfile.write(json.dumps({"incident": saved, "cure_method": sc["cure_method"]}).encode("utf-8"))
+            return
+
+        # Cloud Computing Topics Action: POST /cloud-topics/action or /api/v1/cloud-topics/action
+        if clean in ("/cloud-topics/action", "/api/v1/cloud-topics/action"):
+            action_name = body.get("action", "")
+            with fleet_lock:
+                l1 = fleet_history["host-laptop-01"][-1] if fleet_history.get("host-laptop-01") else {}
+                l1_cpu = float(l1.get("cpu", 24.0))
+                l1_mem = float(l1.get("mem", 52.0))
+                l1_conns = int(l1.get("conn_count", 34))
+                active_cnt = len(fleet_history)
+            cloud_topics_engine.apply_action(action_name, body)
+            snapshot = cloud_topics_engine.get_snapshot(
+                live_cpu=l1_cpu,
+                live_mem=l1_mem,
+                live_conns=l1_conns,
+                active_hosts=active_cnt,
+            )
+            self._set_cors()
+            self.wfile.write(json.dumps(snapshot).encode("utf-8"))
+            return
 
         self.send_response(404)
         self.end_headers()
@@ -413,7 +599,7 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
         # GET /incidents or /api/v1/incidents
         if clean in ("/incidents", "/api/v1/incidents"):
             self._set_cors()
-            incident_store.check_expirations(timeout_seconds=300)
+            incident_store.check_expirations(timeout_seconds=3600)
             family = query_params.get("family", [None])[0]
             status_param = query_params.get("status", [None])[0]
             source = query_params.get("source", [None])[0]
@@ -505,6 +691,42 @@ class MultiLaptopHandler(BaseHTTPRequestHandler):
             with fleet_lock:
                 peers.update(dynamic_peers)
             self.wfile.write(json.dumps(peers).encode("utf-8"))
+            return
+
+        if clean in ("/overview/live", "/api/v1/overview/live"):
+            self._set_cors()
+            with fleet_lock:
+                l1 = fleet_history["host-laptop-01"][-1] if fleet_history.get("host-laptop-01") else {}
+                l1_cpu = float(l1.get("cpu", 24.0))
+                l1_mem = float(l1.get("mem", 52.0))
+                l1_conns = int(l1.get("conn_count", 34))
+                active_cnt = len(fleet_history)
+            all_incs = incident_store.list_incidents(limit=100)
+            ov = cloud_topics_engine.get_overview_live(
+                incidents=all_incs,
+                live_cpu=l1_cpu,
+                live_mem=l1_mem,
+                live_conns=l1_conns,
+                online_hosts=active_cnt,
+            )
+            self.wfile.write(json.dumps(ov).encode("utf-8"))
+            return
+
+        if clean in ("/cloud-topics", "/api/v1/cloud-topics"):
+            self._set_cors()
+            with fleet_lock:
+                l1 = fleet_history["host-laptop-01"][-1] if fleet_history.get("host-laptop-01") else {}
+                l1_cpu = float(l1.get("cpu", 24.0))
+                l1_mem = float(l1.get("mem", 52.0))
+                l1_conns = int(l1.get("conn_count", 34))
+                active_cnt = len(fleet_history)
+            snapshot = cloud_topics_engine.get_snapshot(
+                live_cpu=l1_cpu,
+                live_mem=l1_mem,
+                live_conns=l1_conns,
+                active_hosts=active_cnt,
+            )
+            self.wfile.write(json.dumps(snapshot).encode("utf-8"))
             return
 
         # Dynamic metrics for any host (built-in or remote physical laptops)

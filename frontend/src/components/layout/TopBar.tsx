@@ -1,46 +1,162 @@
 // frontend/src/components/layout/TopBar.tsx
-import React from 'react';
-import { Sun, Moon, LogOut, Shield } from 'lucide-react';
-import { useThemeStore } from '../../store/themeStore';
+import React, { useState } from 'react';
+import { NavLink } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  LayoutDashboard,
+  Layers,
+  Activity,
+  Search,
+  Cloud,
+  Maximize2,
+  Minimize2,
+  LogOut,
+  Shield,
+} from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
-import { useLiveChannel } from '../../hooks/useLiveChannel';
-import { StatusDot } from '../ui/StatusDot';
+import {
+  getHubOrigin,
+  getHubTargetMode,
+  setHubTargetMode,
+  HubTargetMode,
+} from '../../api/hubConfig';
+
+const NAV_ITEMS = [
+  { name: 'Command', path: '/', icon: LayoutDashboard },
+  { name: 'CC Detect & Cure', path: '/cloud-topics', icon: Layers, badge: '5 CC' },
+  { name: 'Live AWS & Fleet', path: '/monitoring', icon: Activity },
+  { name: 'Incidents & Cure Gate', path: '/rca', icon: Search },
+];
+
+export { getHubOrigin };
 
 export function TopBar() {
-  const { isDark, toggleTheme } = useThemeStore();
+  const queryClient = useQueryClient();
   const { user, logout } = useAuthStore();
-  const { status: wsStatus } = useLiveChannel('live');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hubMode, setHubMode] = useState<HubTargetMode>(() => getHubTargetMode());
+
+  const { data: hubOnline } = useQuery<boolean>({
+    queryKey: ['hub-health-ping', hubMode],
+    queryFn: async () => {
+      try {
+        const res = await fetch(`${getHubOrigin()}/info`, { mode: 'cors' });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    refetchInterval: 5000,
+  });
+
+  const handleToggleHubTarget = () => {
+    const next: HubTargetMode = hubMode === 'local' ? 'aws' : 'local';
+    setHubTargetMode(next);
+    setHubMode(next);
+    queryClient.invalidateQueries();
+  };
+
+  const toggleFullscreen = () => {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  };
 
   return (
-    <header className="h-16 border-b border-[#27272a] bg-black px-6 flex items-center justify-between z-10 transition-colors">
-      <div className="flex items-center space-x-3">
-        <div className="flex items-center space-x-2 px-3.5 py-1.5 rounded-full border border-zinc-800 bg-[#09090b] text-xs text-zinc-300">
-          <StatusDot status={wsStatus === 'connected' ? 'online' : wsStatus === 'connecting' ? 'pending' : 'offline'} pulse={wsStatus === 'connected'} />
-          <span className="capitalize font-mono text-[11px] text-white">
-            {wsStatus === 'connected' ? 'Live Stream Active' : wsStatus}
-          </span>
+    <header className="h-14 border-b border-zinc-800 bg-black px-4 md:px-6 flex items-center justify-between gap-3 z-20 shrink-0">
+      {/* Brand + Primary Navigation */}
+      <div className="flex items-center gap-4 min-w-0 overflow-x-auto scrollbar-thin">
+        <div className="flex items-center gap-2.5 shrink-0 pr-2 border-r border-zinc-800">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-black">
+            <Cloud className="h-4 w-4 stroke-[2.4]" />
+          </div>
+          <div className="hidden sm:block">
+            <span className="text-sm font-extrabold tracking-tight text-white block leading-none">
+              CloudGuard
+            </span>
+            <span className="text-[9px] text-zinc-400 font-mono uppercase tracking-wider">
+              Cloud Threat &amp; CC
+            </span>
+          </div>
         </div>
+
+        <nav className="flex items-center gap-1.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={({ isActive }) =>
+                  `flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 ${
+                    isActive
+                      ? 'bg-white text-black font-bold'
+                      : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon className={`h-3.5 w-3.5 ${isActive ? 'text-black' : 'text-zinc-300'}`} />
+                    <span>{item.name}</span>
+                    {item.badge && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                          isActive ? 'bg-black text-white' : 'bg-white text-black'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
+        </nav>
       </div>
 
-      <div className="flex items-center space-x-4">
-        {/* User profile & Role badge */}
+      {/* Right Status: Hub Switcher (Local vs AWS EC2) + Fullscreen + User */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          onClick={handleToggleHubTarget}
+          title="Switch API target between Local Hub (:8001) and AWS EC2 (13.126.201.190:8001)"
+          className="flex items-center gap-2 px-3 py-1 rounded-full border border-zinc-700 hover:border-white bg-[#09090b] text-[11px] font-mono text-zinc-200 transition-all"
+        >
+          <span className={`h-2 w-2 rounded-full ${hubOnline ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'}`} />
+          <span>{hubMode === 'aws' ? 'AWS EC2 :8001' : 'Local Hub :8001'}</span>
+        </button>
+
+        <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full border border-zinc-800 bg-[#09090b] text-[11px] font-mono text-zinc-300">
+          <Cloud className="h-3.5 w-3.5 text-white" />
+          <span className="text-white font-semibold">ap-south-1</span>
+          <span className="text-zinc-500">&bull;</span>
+          <span>13.126.201.190</span>
+        </div>
+
+        <button
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'Exit Fullscreen' : 'Use Whole Screen'}
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 border border-zinc-800 transition-colors"
+        >
+          {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
+
         {user && (
-          <div className="flex items-center space-x-3 pl-4 border-l border-zinc-800">
-            <div className="flex flex-col text-right">
-              <span className="text-xs font-semibold text-white">{user.username}</span>
-              <div className="flex justify-end mt-0.5">
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-black">
-                  <Shield className="h-2.5 w-2.5 mr-1" />
-                  {((user && user.role) ? user.role : 'ADMIN').toUpperCase()}
-                </span>
-              </div>
-            </div>
+          <div className="flex items-center gap-2 pl-2 border-l border-zinc-800">
+            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-black">
+              <Shield className="h-2.5 w-2.5 mr-1" />
+              {user.username}
+            </span>
             <button
               onClick={logout}
               title="Sign Out"
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 border border-transparent hover:border-zinc-700 transition-colors"
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 border border-transparent hover:border-zinc-700 transition-colors"
             >
-              <LogOut className="h-4 w-4" />
+              <LogOut className="h-3.5 w-3.5" />
             </button>
           </div>
         )}
