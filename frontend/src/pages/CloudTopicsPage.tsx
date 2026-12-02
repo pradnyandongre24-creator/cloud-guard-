@@ -196,9 +196,9 @@ function DetectSolveCureStrip({
   solve,
   cure,
 }: {
-  detect: string;
-  solve: string;
-  cure: string;
+  detect?: string;
+  solve?: string;
+  cure?: string;
 }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
@@ -207,21 +207,27 @@ function DetectSolveCureStrip({
           <AlertTriangle className="h-3.5 w-3.5" />
           <span>1. Threat Detection</span>
         </div>
-        <p className="text-xs text-zinc-400 leading-relaxed">{detect}</p>
+        <p className="text-xs text-zinc-400 leading-relaxed">
+          {detect || 'Continuously monitors live AWS & host telemetry anomalies against baseline thresholds.'}
+        </p>
       </div>
       <div className="p-3.5 rounded-xl bg-black border border-zinc-800">
         <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase text-white mb-1">
           <Wrench className="h-3.5 w-3.5" />
           <span>2. How We Work On It (Solve)</span>
         </div>
-        <p className="text-xs text-zinc-400 leading-relaxed">{solve}</p>
+        <p className="text-xs text-zinc-400 leading-relaxed">
+          {solve || 'Correlates traffic spikes, isolates attack vectors, and evaluates scoped guardrails.'}
+        </p>
       </div>
       <div className="p-3.5 rounded-xl bg-black border border-zinc-700">
         <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase text-white mb-1">
           <HeartPulse className="h-3.5 w-3.5" />
           <span>3. How We Cure It (Recover)</span>
         </div>
-        <p className="text-xs text-zinc-300 leading-relaxed">{cure}</p>
+        <p className="text-xs text-zinc-300 leading-relaxed">
+          {cure || 'Applies automated edge/IAM remediation, verifies recovery, and logs SHA-256 proof.'}
+        </p>
       </div>
     </div>
   );
@@ -276,6 +282,22 @@ export default function CloudTopicsPage() {
         });
         if (res.ok) {
           updated = await res.json();
+          // Backwards compatibility if an older hub process only recognizes 'ml_shielded' instead of 'cloud_cured'
+          if (
+            action === 'set_elastic_mode' &&
+            payload.mode === 'cloud_cured' &&
+            updated?.topic_2_elastic_autoscaling?.mode !== 'cloud_cured' &&
+            (updated?.topic_2_elastic_autoscaling?.mode as string) !== 'ml_shielded'
+          ) {
+            const retry = await fetch(`${hubOrigin}/cloud-topics/action`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action, ...payload, mode: 'ml_shielded' }),
+            });
+            if (retry.ok) {
+              updated = await retry.json();
+            }
+          }
         }
       } catch {
         // Offline / Vite-only fallback
@@ -632,10 +654,12 @@ export default function CloudTopicsPage() {
                   </p>
                   <div className="mt-2.5 space-y-1.5 text-[11px]">
                     <p className="text-zinc-300 bg-[#09090b] border border-zinc-800 rounded-lg px-2.5 py-1.5">
-                      <strong className="text-white">Solve:</strong> {ctrl.solve_step}
+                      <strong className="text-white">Solve:</strong>{' '}
+                      {ctrl.solve_step || 'Correlates CloudTrail & VPC telemetry to isolate policy drift.'}
                     </p>
                     <p className="text-zinc-200 bg-[#09090b] border border-zinc-800 rounded-lg px-2.5 py-1.5">
-                      <strong className="text-white">Cure:</strong> {ctrl.cure_step}
+                      <strong className="text-white">Cure:</strong>{' '}
+                      {ctrl.cure_step || ctrl.policy_rule || 'Enforces Zero-Trust AWS perimeter policy.'}
                     </p>
                   </div>
                 </div>
@@ -689,7 +713,11 @@ export default function CloudTopicsPage() {
                 { id: 'attack_unshielded', label: 'Simulate EDoS Spike' },
                 { id: 'cloud_cured', label: 'Apply Edge WAF Cure' },
               ].map((btn) => {
-                const active = topic_2_elastic_autoscaling.mode === btn.id;
+                const currentMode =
+                  (topic_2_elastic_autoscaling.mode as string) === 'ml_shielded'
+                    ? 'cloud_cured'
+                    : topic_2_elastic_autoscaling.mode;
+                const active = currentMode === btn.id;
                 return (
                   <button
                     key={btn.id}

@@ -21,13 +21,35 @@ export default defineConfig({
         target: 'http://127.0.0.1:8001',
         changeOrigin: true,
       },
+      '/api/v1/cloud-topics': {
+        target: 'http://127.0.0.1:8001',
+        changeOrigin: true,
+      },
+      '/api/v1/overview': {
+        target: 'http://127.0.0.1:8001',
+        changeOrigin: true,
+      },
+      '/api/v1/cloud-threat': {
+        target: 'http://127.0.0.1:8001',
+        changeOrigin: true,
+      },
       '/incidents': {
         target: 'http://127.0.0.1:8001',
         changeOrigin: true,
+        bypass(req) {
+          if (req.headers.accept?.includes('text/html')) {
+            return '/index.html';
+          }
+        },
       },
       '/cloud-topics': {
         target: 'http://127.0.0.1:8001',
         changeOrigin: true,
+        bypass(req) {
+          if (req.headers.accept?.includes('text/html')) {
+            return '/index.html';
+          }
+        },
       },
       '/overview/live': {
         target: 'http://127.0.0.1:8001',
